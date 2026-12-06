@@ -1,0 +1,49 @@
+name: Temporary Nix candidate verification
+
+on:
+  push:
+    branches:
+      - agent/nix-deps-audit-20261206
+
+permissions:
+  contents: read
+
+jobs:
+  verify-pnpm-hash-and-build:
+    name: Canonical pnpm hash update and Nix builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@630ae543ea3a38a9a4166f03376c02c50f408342 # v31.11.0
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Run the repository's canonical lockfile hash updater and builds
+        run: nix run .#update-pnpm-lockfile
+
+      - name: Verify and print generated hash
+        if: always()
+        run: |
+          if [ -s nix/pnpm-deps-hash ]; then
+            printf 'nix/pnpm-deps-hash: '
+            cat nix/pnpm-deps-hash
+          else
+            echo 'nix/pnpm-deps-hash was not produced'
+          fi
+          git diff --check
+          git status --short
+
+      - name: Retain generated Nix hash
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pnpm-deps-hash
+          path: nix/pnpm-deps-hash
+          if-no-files-found: ignore
